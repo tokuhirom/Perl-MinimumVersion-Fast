@@ -11,7 +11,13 @@ use List::Util qw(max);
 our $VERSION = "0.22";
 
 my $MIN_VERSION   = version->new('5.006');
+my $VERSION_5_042 = version->new('5.042');
+my $VERSION_5_040 = version->new('5.040');
+my $VERSION_5_036 = version->new('5.036');
+my $VERSION_5_034 = version->new('5.034');
 my $VERSION_5_032 = version->new('5.032');
+my $VERSION_5_026 = version->new('5.026');
+my $VERSION_5_022 = version->new('5.022');
 my $VERSION_5_020 = version->new('5.020');
 my $VERSION_5_018 = version->new('5.018');
 my $VERSION_5_016 = version->new('5.016');
@@ -131,6 +137,7 @@ sub _build_minimum_syntax_version {
     if (_has_chained_comparison(\@tokens)) {
         $test->('chained comparisons' => $VERSION_5_032);
     }
+    _check_modern_syntax(\@tokens, $test);
 
     for my $i (0..@tokens-1) {
         my $token = $tokens[$i];
@@ -327,6 +334,131 @@ sub _has_chained_comparison {
     return 0;
 }
 
+# Modules that provide try/catch or defer syntax on older perls.
+my %TRY_MODULE   = map { $_ => 1 } qw(Syntax::Keyword::Try Feature::Compat::Try TryCatch);
+my %DEFER_MODULE = map { $_ => 1 } qw(Syntax::Keyword::Defer Feature::Compat::Defer);
+
+my %STATEMENT_START_TOKEN = map { $_ => 1 } qw(SemiColon LeftBrace RightBrace);
+
+# Returns the names of all packages that are mentioned in the code, e.g. in
+# `use Foo::Bar`, `require Foo::Bar` or `Foo::Bar->import`.
+sub _mentioned_packages {
+    my ($tokens) = @_;
+
+    my %mentioned;
+    my $package = '';
+    for my $token (@$tokens, undef) {
+        my $name = $token ? $token->name : '';
+        if ($name eq 'Namespace' || $name eq 'NamespaceResolver' || $name eq 'UsedName') {
+            $package .= $token->data;
+        } else {
+            $mentioned{$package}++ if length $package;
+            $package = '';
+        }
+    }
+    return \%mentioned;
+}
+
+# Syntax added after Perl 5.20. Run before the main loop of
+# _build_minimum_syntax_version (see the note there).
+sub _check_modern_syntax {
+    my ($tokens, $test) = @_;
+
+    # Code that loads one of these modules (maybe at runtime) gets the
+    # syntax from the module, not from perl.
+    my $used = _mentioned_packages($tokens);
+    my $core_try   = !grep { $used->{$_} } keys %TRY_MODULE;
+    my $core_defer = !grep { $used->{$_} } keys %DEFER_MODULE;
+
+    my $name = sub {
+        my $i = shift;
+        return '' if $i < 0 || $i >= @$tokens;
+        return $tokens->[$i]->name;
+    };
+    my $data = sub {
+        my $i = shift;
+        return '' if $i < 0 || $i >= @$tokens;
+        return $tokens->[$i]->data;
+    };
+    my $after_operand = sub {
+        my $prev = $name->(shift() - 1);
+        return $OPERAND_END_TOKEN{$prev} || $prev =~ /Var\z/;
+    };
+
+    my $seen_core_catch;
+    for my $i (0..@$tokens-1) {
+        my $this = $name->($i);
+        if ($this eq 'Prototype') {
+            # sub f ($x, $y) { ... }
+            # sub ($x) { ... }
+            # The lexer can also report other code after `sub` as a
+            # Prototype (e.g. `&$sub("Foo", @_)`), so check where it is.
+            my $named = $name->($i-1) eq 'LeftParenthesis'
+                && $name->($i-2) eq 'Function' && $name->($i-3) eq 'FunctionDecl';
+            my $anon = $name->($i-1) eq 'Function' && $data->($i-1) eq '('
+                && $name->($i-2) eq 'FunctionDecl' && $name->($i-3) !~ /Dereference\z/;
+            if (($named || $anon)
+                    && $name->($i+1) eq 'RightParenthesis'
+                    && $data->($i) =~ /[\$\@%][A-Za-z_]/
+                    && $data->($i) !~ /["']/) {
+                $test->('subroutine signatures' => $VERSION_5_020);
+            }
+        } elsif ($this eq 'Colon' && $name->($i+1) eq 'Key' && $data->($i+1) eq 'prototype'
+                && $name->($i+2) eq 'LeftParenthesis') {
+            # sub f :prototype($) { ... }
+            $test->(':prototype attribute' => $VERSION_5_020);
+        } elsif ($this eq 'LeftShift' && !$after_operand->($i)) {
+            if ($name->($i+1) eq 'RightShift') {
+                # while (<<>>) { ... }
+                $test->('double diamond operator <<>>' => $VERSION_5_022);
+            } elsif ($name->($i+1) eq 'BitNot' && $name->($i+2) =~ /\A(?:String|RawString|Key)\z/) {
+                # <<~EOT
+                $test->('indented here-doc <<~' => $VERSION_5_026);
+            }
+        } elsif ($this eq 'Key' && $data->($i) eq 'isa' && $after_operand->($i)
+                && $name->($i+1) =~ /\A(?:Namespace|Key|String|RawString)\z|Var\z/
+                # not Syntax::Keyword::Try's typed `catch ($e isa Class)`
+                && !($name->($i-2) eq 'LeftParenthesis' && $data->($i-3) eq 'catch')) {
+            # $obj isa Some::Class
+            $test->('isa operator' => $VERSION_5_032);
+        } elsif ($this eq 'Int' && $data->($i) eq '0'
+                && $name->($i+1) eq 'Key' && $data->($i+1) =~ /\Ao[0-7_]+\z/) {
+            # 0o755
+            $test->('0o octal literal' => $VERSION_5_034);
+        } elsif ($core_try && $this eq 'Key' && $data->($i) eq 'catch'
+                && $name->($i-1) eq 'RightBrace'
+                && $name->($i+1) eq 'LeftParenthesis'
+                && $name->($i+2) =~ /Var\z/
+                && $name->($i+3) eq 'RightParenthesis'
+                && $name->($i+4) eq 'LeftBrace') {
+            # try { ... } catch ($e) { ... }
+            # (Try::Tiny's `catch { ... }` has no variable)
+            $test->('try/catch' => $VERSION_5_034);
+            $seen_core_catch++;
+        } elsif ($seen_core_catch && $this eq 'Key' && $data->($i) eq 'finally'
+                && $name->($i-1) eq 'RightBrace' && $name->($i+1) eq 'LeftBrace') {
+            $test->('try/catch/finally' => $VERSION_5_036);
+        } elsif ($core_defer && $this eq 'Key' && $data->($i) eq 'defer'
+                && ($i == 0 || $STATEMENT_START_TOKEN{$name->($i-1)})
+                && $name->($i+1) eq 'LeftBrace') {
+            # defer { ... }
+            $test->('defer block' => $VERSION_5_036);
+        } elsif (($this eq 'ForStmt' || $this eq 'ForeachStmt')
+                && $name->($i+1) eq 'VarDecl' && $name->($i+2) eq 'LeftParenthesis') {
+            # for my ($key, $value) (%hash) { ... }
+            $test->('iterating over multiple values at a time' => $VERSION_5_036);
+        } elsif ($this eq 'BitXOr') {
+            if ($name->($i+1) eq 'BitXOr') {
+                # $x ^^ $y
+                $test->('logical xor operator ^^' => $VERSION_5_040);
+            } elsif ($name->($i+1) eq 'NotBitEqual') {
+                # $x ^^= $y
+                $test->('logical xor assignment operator ^^=' => $VERSION_5_042);
+            }
+        }
+    }
+}
+
 sub minimum_version {
     my $self = shift;
     return defined $self->{minimum_explicit_version} && ($self->{minimum_explicit_version} > $self->{minimum_syntax_version})
@@ -386,7 +518,7 @@ Perl::MinimumVersion::Fast is an alternative fast & lightweight implementation o
 
 =head1 SUPPORTED VERSION FEATURES
 
-So far, this module detects some features from Perl v5.6 up to Perl v5.32.
+So far, this module detects some features from Perl v5.6 up to Perl v5.42.
 Not all features are checked, and some checked features are not checked
 comprehensively.
 
@@ -473,6 +605,26 @@ the version that added them.
 
 =item * postfix dereferencing
 
+=item * subroutine signatures, like C<sub f ($x, $y) { ... }>
+
+=item * the C<:prototype> attribute
+
+=back
+
+=head2 v5.22
+
+=over 4
+
+=item * the double diamond operator, C<<< <<>> >>>
+
+=back
+
+=head2 v5.26
+
+=over 4
+
+=item * indented here-docs, C<<< <<~EOT >>>
+
 =back
 
 =head2 v5.32
@@ -481,6 +633,50 @@ the version that added them.
 
 =item * chained comparisons, like C<< $x < $y <= $z >> or C<< $x == $y != $z >>
 (operands that are list operators without parentheses are not detected)
+
+=item * the C<isa> operator, like C<< $obj isa Some::Class >>
+
+=back
+
+=head2 v5.34
+
+=over 4
+
+=item * C<try>/C<catch> blocks, like C<< try { ... } catch ($e) { ... } >>
+(not when the code loads L<Syntax::Keyword::Try>, L<Feature::Compat::Try>
+or L<TryCatch>)
+
+=item * octal literals with C<0o>, like C<0o755>
+
+=back
+
+=head2 v5.36
+
+=over 4
+
+=item * C<try>/C<catch>/C<finally>
+
+=item * C<defer> blocks (not when the code loads L<Syntax::Keyword::Defer>
+or L<Feature::Compat::Defer>)
+
+=item * iterating over multiple values at a time, like
+C<< for my ($key, $value) (%hash) { ... } >>
+
+=back
+
+=head2 v5.40
+
+=over 4
+
+=item * the logical xor operator, C<^^>
+
+=back
+
+=head2 v5.42
+
+=over 4
+
+=item * the logical xor assignment operator, C<^^=>
 
 =back
 
