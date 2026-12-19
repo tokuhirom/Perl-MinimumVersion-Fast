@@ -344,11 +344,19 @@ So far, this module detects some features from Perl v5.6 up to Perl v5.32.
 Not all features are checked, and some checked features are not checked
 comprehensively.
 
+=head2 v5.8
+
+=over 4
+
+=item * the C<utf8> pragma (included in v5.6, but broken until v5.8)
+
+=back
+
 =head2 v5.10
 
 =over 4
 
-=item * the C<feature> pragma
+=item * the C<feature> pragma (a feature bundle like C<use feature ':5.26'> requires that version)
 
 =item * defined-or, C<//>, and binary assignment defined-or, C<//=>
 
@@ -398,9 +406,15 @@ comprehensively.
 
 =item * current_sub (when declared in C<use feature>)
 
-=item * lexical subs (when declared in C<use feature>)
-
 =item * unicode_eval (when declared in C<use feature>)
+
+=back
+
+=head2 v5.18
+
+=over 4
+
+=item * lexical subs (when declared as C<experimental::lexical_subs> in C<use feature>)
 
 =back
 
