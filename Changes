@@ -2,6 +2,8 @@ Revision history for Perl extension Perl-MinimumVersion-Fast
 
 {{$NEXT}}
 
+    - Require Perl 5.24 or later (the Perl toolchain minimum).
+    - CI: test on Perl 5.44, 5.42 and 5.24.
     - Detect syntax added after Perl 5.20: subroutine signatures and
       :prototype (5.20), <<>> (5.22), <<~ here-docs (5.26), the isa operator
       (5.32), try/catch and 0o octal literals (5.34), try/catch/finally,
