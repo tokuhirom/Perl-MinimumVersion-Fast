@@ -2,6 +2,12 @@ Revision history for Perl extension Perl-MinimumVersion-Fast
 
 {{$NEXT}}
 
+    - Detect chained comparisons (e.g. `$a < $b < $c`), which require Perl 5.32
+      (GitHub #19)
+    - Document the features detected for each Perl version (GitHub #17,
+      brian d foy)
+    - Run CI on GitHub Actions instead of Travis CI
+
 0.22 2025-01-07T06:49:00Z
 
 	- silence a warning (GitHub #23, Shoichi Kaji)

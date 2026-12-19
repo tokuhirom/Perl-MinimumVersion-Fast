@@ -11,6 +11,7 @@ use List::Util qw(max);
 our $VERSION = "0.22";
 
 my $MIN_VERSION   = version->new('5.006');
+my $VERSION_5_032 = version->new('5.032');
 my $VERSION_5_020 = version->new('5.020');
 my $VERSION_5_018 = version->new('5.018');
 my $VERSION_5_016 = version->new('5.016');
@@ -71,6 +72,12 @@ sub _build_minimum_syntax_version {
         $syntax_version = max($syntax_version, $version);
         push @{$self->{version_markers}->{$version}}, $reason;
     };
+
+    # Run this before the main loop below: its stacked file test check can
+    # autovivify an undef element at the end of @tokens.
+    if (_has_chained_comparison(\@tokens)) {
+        $test->('chained comparisons' => $VERSION_5_032);
+    }
 
     for my $i (0..@tokens-1) {
         my $token = $tokens[$i];
@@ -207,7 +214,71 @@ sub _build_minimum_syntax_version {
 			$test->("stacked file tests" => $VERSION_5_010);
         }
     }
+
     return $syntax_version;
+}
+
+my %RELATIONAL_OP = map { $_ => 1 } qw(
+    Less Greater LessEqual GreaterEqual
+    StringLess StringGreater StringLessEqual StringGreaterEqual
+);
+my %EQUALITY_OP = map { $_ => 1 } qw(
+    EqualEqual NotEqual StringEqual StringNotEqual
+);
+# Tokens that bind tighter than the relational/equality operators. An operand
+# of a chained comparison is only made of these (and of bracketed groups).
+my %OPERAND_TOKEN = map { $_ => 1 } qw(
+    Int Double String RawString
+    Add Sub Mul Div Mod Exp StringAdd StringMul
+    Inc Dec Ref Not BitNot
+    Pointer Method Namespace NamespaceResolver ArraySize
+);
+# Tokens that can end an operand. A comparison operator that does not follow
+# one of these is probably something else that the lexer reports as `<` or
+# `>`, like the readline operator in `scalar <$fh>`.
+my %OPERAND_END_TOKEN = map { $_ => 1 } qw(
+    Int Double String RawString Method
+    RightParenthesis RightBracket RightBrace
+);
+my %CALLABLE_TOKEN = map { $_ => 1 } qw(Key Call BuiltinFunc);
+my %OPEN_BRACKET  = map { $_ => 1 } qw(LeftParenthesis LeftBracket LeftBrace);
+my %CLOSE_BRACKET = map { $_ => 1 } qw(RightParenthesis RightBracket RightBrace);
+
+# Detects chained comparisons like `$a < $b <= $c` or `$a == $b != $c`,
+# which were added in Perl 5.32. To avoid false positives, the chain is reset
+# on anything that is not known to bind tighter than the comparison
+# operators, so some complex operands (e.g. list operators without
+# parentheses) are not detected.
+sub _has_chained_comparison {
+    my ($tokens) = @_;
+
+    my @stack = (undef);    # last comparison class for each nesting level
+    for my $i (0..@$tokens-1) {
+        my $name = $tokens->[$i]->name;
+        if ($OPEN_BRACKET{$name}) {
+            push @stack, undef;
+        } elsif ($CLOSE_BRACKET{$name}) {
+            pop @stack if @stack > 1;
+        } elsif ($RELATIONAL_OP{$name} || $EQUALITY_OP{$name}) {
+            my $prev = $i > 0 ? $tokens->[$i-1]->name : '';
+            if ($OPERAND_END_TOKEN{$prev} || $prev =~ /Var\z/) {
+                my $class = $RELATIONAL_OP{$name} ? 'relational' : 'equality';
+                return 1 if defined $stack[-1] && $stack[-1] eq $class;
+                $stack[-1] = $class;
+            } else {
+                $stack[-1] = undef;
+            }
+        } elsif ($OPERAND_TOKEN{$name} || $name =~ /Var\z/) {
+            # part of an operand; keep the state
+        } elsif ($CALLABLE_TOKEN{$name}
+                && $i+1 < @$tokens
+                && $tokens->[$i+1]->name eq 'LeftParenthesis') {
+            # function call with parentheses; keep the state
+        } else {
+            $stack[-1] = undef;
+        }
+    }
+    return 0;
 }
 
 sub minimum_version {
@@ -267,13 +338,13 @@ it can do this without having to actually load the code.
 
 Perl::MinimumVersion::Fast is an alternative fast & lightweight implementation of Perl::MinimumVersion.
 
-=head1 SUPPORTED VERSION FESTURES
+=head1 SUPPORTED VERSION FEATURES
 
-So far, this module detects some features from Perl v5.6 up to Perl v5.20.
-Note all features are checked, and some checked features are not checked
+So far, this module detects some features from Perl v5.6 up to Perl v5.32.
+Not all features are checked, and some checked features are not checked
 comprehensively.
 
-=head1 v5.10
+=head2 v5.10
 
 =over 4
 
@@ -338,6 +409,15 @@ comprehensively.
 =over 4
 
 =item * postfix dereferencing
+
+=back
+
+=head2 v5.32
+
+=over 4
+
+=item * chained comparisons, like C<< $x < $y <= $z >> or C<< $x == $y != $z >>
+(operands that are list operators without parentheses are not detected)
 
 =back
 
