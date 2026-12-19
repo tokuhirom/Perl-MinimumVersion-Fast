@@ -497,6 +497,8 @@ __END__
 
 =encoding utf-8
 
+=for stopwords yada fc dereferencing xor
+
 =head1 NAME
 
 Perl::MinimumVersion::Fast - Find a minimum required version of perl for Perl code
