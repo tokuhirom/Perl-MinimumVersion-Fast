@@ -62,6 +62,59 @@ sub _build_minimum_explicit_version {
     return $explicit_version;
 }
 
+# The perl version that added each feature of the feature pragma.
+my %FEATURE_VERSION = map { $_->[0] => version->new($_->[1]) } (
+    [say                             => '5.010'],
+    [state                           => '5.010'],
+    [switch                          => '5.010'],
+    [unicode_strings                 => '5.012'],
+    [array_base                      => '5.016'],
+    [current_sub                     => '5.016'],
+    [evalbytes                       => '5.016'],
+    [fc                              => '5.016'],
+    [unicode_eval                    => '5.016'],
+    [lexical_subs                    => '5.018'],
+    ['experimental::lexical_subs'    => '5.018'],
+    [postderef                       => '5.020'],
+    [postderef_qq                    => '5.020'],
+    [signatures                      => '5.020'],
+    [bitwise                         => '5.022'],
+    [refaliasing                     => '5.022'],
+    [declared_refs                   => '5.026'],
+    [indirect                        => '5.032'],
+    [isa                             => '5.032'],
+    [bareword_filehandles            => '5.034'],
+    [multidimensional                => '5.034'],
+    [try                             => '5.034'],
+    [defer                           => '5.036'],
+    [extra_paired_delimiters         => '5.036'],
+    [class                           => '5.038'],
+    [module_true                     => '5.038'],
+    [apostrophe_as_package_separator => '5.042'],
+    [keyword_all                     => '5.042'],
+    [keyword_any                     => '5.042'],
+    [smartmatch                      => '5.042'],
+);
+
+# Returns the string arguments of a `use MODULE ...` statement, starting at
+# token $start: quoted strings, comma separated, and qw() lists.
+sub _import_args {
+    my ($tokens, $start) = @_;
+
+    my @args;
+    for my $i ($start..@$tokens-1) {
+        my $token = $tokens->[$i];
+        my $name = $token->name;
+        last if $name eq 'SemiColon';
+        if ($name eq 'String' || $name eq 'RawString') {
+            push @args, $token->data;
+        } elsif ($name eq 'RegExp' && $i > $start && $tokens->[$i-1]->name eq 'RegDelim') {
+            push @args, grep { length } split /\s+/, $token->data;
+        }
+    }
+    return @args;
+}
+
 sub _build_minimum_syntax_version {
     my ($self, $tokens) = @_;
     my @tokens = map { @$_ } @{$tokens};
@@ -103,29 +156,22 @@ sub _build_minimum_syntax_version {
                 # use feature => 5.010
                 my $next_token = $tokens[$i+1];
                 if ($next_token->{data} eq 'feature') {
-                    if (@tokens > $i+2) {
-                        my $next_token = $tokens[$i+2];
-                        if ($next_token->name eq 'String') {
-                            my $arg = $next_token->data;
-                            my $ver = do {
-                                if ($arg eq 'fc' || $arg eq 'unicode_eval' || $arg eq 'current_sub') {
-                                    $VERSION_5_016;
-                                } elsif ($arg eq 'unicode_strings') {
-                                    $VERSION_5_012;
-                                } elsif ($arg eq 'experimental::lexical_subs') {
-                                    $VERSION_5_018;
-                                } elsif ($arg =~ /\A:5\.(.*)\z/) {
-                                    version->new("v5.$1");
-                                } else {
-                                    $VERSION_5_010;
-                                }
-                            };
-                            $test->('use feature' => $ver);
-                        } else {
-                            $test->('use feature' => $VERSION_5_010);
+                    my $ver = $VERSION_5_010;
+                    for my $arg (_import_args(\@tokens, $i+2)) {
+                        if ($arg =~ /\A:5\.([0-9]+)\z/) {
+                            $ver = max($ver, version->new("v5.$1"));
+                        } elsif (my $feature_ver = $FEATURE_VERSION{$arg}) {
+                            $ver = max($ver, $feature_ver);
                         }
-                    } else {
-                        $test->('use feature' => $VERSION_5_010);
+                    }
+                    $test->('use feature' => $ver);
+                } elsif ($next_token->{data} eq 'experimental') {
+                    # experimental.pm is on CPAN, but the features it enables
+                    # still need a perl that has them.
+                    for my $arg (_import_args(\@tokens, $i+2)) {
+                        if (my $feature_ver = $FEATURE_VERSION{$arg}) {
+                            $test->("use experimental '$arg'" => $feature_ver);
+                        }
                     }
                 } elsif ($next_token->{data} eq 'utf8') {
                     $test->('utf8 pragma included in 5.6. Broken until 5.8' => $VERSION_5_008);
@@ -356,7 +402,10 @@ comprehensively.
 
 =over 4
 
-=item * the C<feature> pragma (a feature bundle like C<use feature ':5.26'> requires that version)
+=item * the C<feature> pragma. Each feature named in C<use feature> or
+C<use experimental> (e.g. C<signatures> 5.20, C<isa> 5.32, C<try> 5.34,
+C<class> 5.38) and feature bundles like C<use feature ':5.26'> require
+the version that added them.
 
 =item * defined-or, C<//>, and binary assignment defined-or, C<//=>
 

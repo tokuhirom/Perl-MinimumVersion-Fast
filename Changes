@@ -2,6 +2,9 @@ Revision history for Perl extension Perl-MinimumVersion-Fast
 
 {{$NEXT}}
 
+    - `use feature` and `use experimental` now report the perl version that
+      added each named feature (e.g. signatures 5.20, isa 5.32, try 5.34,
+      class 5.38). Unknown features used to be reported as 5.10.
     - Detect chained comparisons (e.g. `$a < $b < $c`), which require Perl 5.32
       (GitHub #19)
     - Document the features detected for each Perl version (GitHub #17,
