@@ -17,6 +17,95 @@ it can do this without having to actually load the code.
 
 Perl::MinimumVersion::Fast is an alternative fast & lightweight implementation of Perl::MinimumVersion.
 
+# SUPPORTED VERSION FEATURES
+
+So far, this module detects some features from Perl v5.6 up to Perl v5.42.
+Not all features are checked, and some checked features are not checked
+comprehensively.
+
+## v5.8
+
+- the `utf8` pragma (included in v5.6, but broken until v5.8)
+
+## v5.10
+
+- the `feature` pragma. Each feature named in `use feature` or
+`use experimental` (e.g. `signatures` 5.20, `isa` 5.32, `try` 5.34,
+`class` 5.38) and feature bundles like `use feature ':5.26'` require
+the version that added them.
+- defined-or, `//`, and binary assignment defined-or, `//=`
+- pack architecture types with `<` or `>`
+- smart match, `~~` and `given-when`
+- stacked file tests
+- the variables `%+`, `%-`, `@-`
+
+## v5.12
+
+- `each`, `keys`, `values` on an array
+- <PACKAGE NAME VERSION>
+- postfix `when`
+- yada yada (`...`)
+- `unicode_strings` (when declared in `use feature`)
+
+## v5.14
+
+- `each`, `keys`, `push`, `pop`, `shift`, `unshift`, `values` on an reference
+- <PACKAGE NAME BLOCK>
+- <PACKAGE NAME VERSION BLOCK>
+
+## v5.16
+
+- fc (when declared in `use feature`)
+- current\_sub (when declared in `use feature`)
+- unicode\_eval (when declared in `use feature`)
+
+## v5.18
+
+- lexical subs (when declared as `experimental::lexical_subs` in `use feature`)
+
+## v5.20
+
+- postfix dereferencing
+- subroutine signatures, like `sub f ($x, $y) { ... }`
+- the `:prototype` attribute
+
+## v5.22
+
+- the double diamond operator, `<<>>`
+
+## v5.26
+
+- indented here-docs, `<<~EOT`
+
+## v5.32
+
+- chained comparisons, like `$x < $y <= $z` or `$x == $y != $z`
+(operands that are list operators without parentheses are not detected)
+- the `isa` operator, like `$obj isa Some::Class`
+
+## v5.34
+
+- `try`/`catch` blocks, like `try { ... } catch ($e) { ... }`
+(not when the code loads [Syntax::Keyword::Try](https://metacpan.org/pod/Syntax%3A%3AKeyword%3A%3ATry), [Feature::Compat::Try](https://metacpan.org/pod/Feature%3A%3ACompat%3A%3ATry)
+or [TryCatch](https://metacpan.org/pod/TryCatch))
+- octal literals with `0o`, like `0o755`
+
+## v5.36
+
+- `try`/`catch`/`finally`
+- `defer` blocks (not when the code loads [Syntax::Keyword::Defer](https://metacpan.org/pod/Syntax%3A%3AKeyword%3A%3ADefer)
+or [Feature::Compat::Defer](https://metacpan.org/pod/Feature%3A%3ACompat%3A%3ADefer))
+- iterating over multiple values at a time, like
+`for my ($key, $value) (%hash) { ... }`
+
+## v5.40
+
+- the logical xor operator, `^^`
+
+## v5.42
+
+- the logical xor assignment operator, `^^=`
+
 # METHODS
 
 - `my $p = Perl::MinimumVersion::Fast->new($filename);`
