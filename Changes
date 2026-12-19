@@ -2,6 +2,10 @@ Revision history for Perl extension Perl-MinimumVersion-Fast
 
 {{$NEXT}}
 
+    - Detect syntax added after Perl 5.20: subroutine signatures and
+      :prototype (5.20), <<>> (5.22), <<~ here-docs (5.26), the isa operator
+      (5.32), try/catch and 0o octal literals (5.34), try/catch/finally,
+      defer and multi-value foreach (5.36), ^^ (5.40) and ^^= (5.42)
     - `use feature` and `use experimental` now report the perl version that
       added each named feature (e.g. signatures 5.20, isa 5.32, try 5.34,
       class 5.38). Unknown features used to be reported as 5.10.
